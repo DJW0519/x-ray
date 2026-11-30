@@ -145,7 +145,7 @@ func serve(args []string) error {
 		*addr = ":" + env("PORT", "8096")
 	}
 	pw := env("XRAY_PASSWORD", "")
-	if pw == "" && !*sampleMode && !strings.HasPrefix(*addr, "127.0.0.1") && !strings.HasPrefix(*addr, "localhost") {
+	if pw == "" && !*sampleMode && env("XRAY_LOCAL_ONLY", "") == "" && !strings.HasPrefix(*addr, "127.0.0.1") && !strings.HasPrefix(*addr, "localhost") {
 		log.Printf("warning: XRAY_PASSWORD isn't set, so anyone who can reach %s sees your holdings", *addr)
 	}
 	if env("SEC_USER_AGENT", "") == "" && !*sampleMode {

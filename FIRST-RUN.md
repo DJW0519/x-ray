@@ -32,8 +32,10 @@ It should list thousands of companies and fund share classes. An error there nam
 ## 3. Your real accounts
 
 ```
-make run
+make docker-run
 ```
+
+(Or `make run` if you installed Go instead of Docker.)
 
 Open http://localhost:8096, go to **Import**:
 

@@ -31,7 +31,7 @@ Nothing signs in to a broker, and nothing trades. You download the files; the ap
 
 No hosting needed. Everything you import stays on your machine.
 
-1. Install [Go](https://go.dev/dl/) 1.25 or newer.
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it.
 2. Get the code and make your settings file:
    ```
    git clone https://github.com/DJW0519/x-ray.git
@@ -43,8 +43,13 @@ No hosting needed. Everything you import stays on your machine.
    your own computer.
 4. Start it and open http://localhost:8096:
    ```
-   make run
+   make docker-run
    ```
+   Imported files are kept in the `data` folder next to the code, so they survive restarts.
+   Stop it with Ctrl-C.
+
+Rather skip Docker? Install [Go](https://go.dev/dl/) 1.25 or newer and run `make run` instead.
+It uses the same `.env` and `data` folder.
 
 Want to look around first? `make sample` runs it with made-up accounts and no network.
 Then see FIRST-RUN.md for how to download your E*Trade and SoFi files and import them.
