@@ -49,6 +49,7 @@ tr.co{cursor:pointer}tr.co:hover td{background:var(--chip)}
 .legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--c)}
 .hide{display:none}
 details summary{cursor:pointer}
+.off{opacity:.5}
 code{background:var(--chip);padding:1px 5px;border-radius:4px;font-size:13px}
 ol li,ul li{margin:4px 0}
 .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite;vertical-align:-2px}
@@ -163,7 +164,7 @@ $("#refreshBtn").onclick=()=>load(true);
 $("#pricesBtn").onclick=()=>load("prices");
 const day=d=>{if(!d)return"";const t=new Date(d.slice(0,10)+"T12:00:00");return isNaN(t)?d:t.toLocaleDateString(undefined,{month:"short",day:"numeric"})};
 function priceNote(){
-  const ps=(R.positions||[]).filter(p=>p.kind!=="cash"&&p.quantity>0);
+  const ps=(R.positions||[]).filter(p=>p.kind!=="cash"&&p.quantity>0&&!p.hidden);
   if(!ps.length)return"";
   const mk=ps.filter(p=>p.price_from==="market");
   const latest=mk.map(p=>p.price_date).sort().pop();
@@ -182,7 +183,9 @@ function render(){
   if(!has){renderFunds();renderPositions();["stocks","sectors","themes"].forEach(t=>$("#t-"+t).innerHTML='<p class="muted">Import a file first.</p>');return}
   const lt=R.total?R.looked_through/R.total:0;
   const stocks=(R.asset_classes||[]).find(a=>a.name==="Stocks");
-  $("#summary").innerHTML=`<div class="muted small">Everything across ${R.accounts.length} account${R.accounts.length>1?"s":""}</div>
+  const shown=R.accounts.filter(a=>!a.hidden).length,ret=R.accounts.filter(a=>a.retirement),retHidden=ret.length&&ret.every(a=>a.hidden);
+  $("#summary").innerHTML=`<div class="row" style="justify-content:space-between"><span class="muted small">${R.hidden_count?"Counted":"Everything"} across ${shown} account${shown===1?"":"s"}</span>
+   ${ret.length?`<button class="small" id="retBtn" data-hide="${retHidden?"":"1"}">${retHidden?"Show":"Hide"} retirement accounts</button>`:""}</div>
    <div class="big">${money(R.total)}</div>
    <div class="chips">
     <span class="chip"><b>${pct(lt,0)}</b> is in funds, looked through</span>
@@ -191,8 +194,14 @@ function render(){
     ${stocks?`<span class="chip"><b>${pct(stocks.pct,0)}</b> stocks</span>`:""}
     ${priceNote()}
    </div>
+   ${R.hidden_count?`<p class="small warn">${R.hidden_count} hidden holding${R.hidden_count>1?"s":""}${R.hidden_value?` worth ${money(R.hidden_value)}`:""} ${R.hidden_count>1?"are":"is"} left out of everything here. Switch them back on the Positions tab.</p>`:""}
    ${(R.gaps||[]).length?`<p class="small warn">${R.gaps.length} thing${R.gaps.length>1?"s":""} couldn't be fully counted. See the Positions tab.</p>`:""}`;
   renderFocus();renderStocks();renderSectors();renderThemes();renderFunds();renderPositions();
+  if($("#retBtn"))$("#retBtn").onclick=()=>show({retirement_accounts:true,hidden:!!$("#retBtn").dataset.hide});
+}
+async function show(body){
+  const r=await fetch("/api/show",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  if(r.ok)load(false);else alert((await r.json()).error);
 }
 
 function findCo(t){t=t.trim().toUpperCase();return (R.companies||[]).find(c=>c.ticker===t)||(R.companies||[]).find(c=>c.name.toUpperCase().includes(t)&&t.length>2)}
@@ -281,7 +290,9 @@ function renderPositions(){
   }
   for(const a of R.accounts||[]){
     const ps=(R.positions||[]).filter(p=>p.account===a.name);
-    h+=`<div class="card"><div class="row" style="justify-content:space-between"><span><b>${esc(a.name)}</b> <span class="muted small">${esc(a.file||"")}, imported ${new Date(a.imported_at).toLocaleDateString()}${a.trades?`, ${a.trades} buys and sells from ${esc(a.trades_at?new Date(a.trades_at).toLocaleDateString():"")}`:""}</span></span><b>${money(a.value)}</b></div>
+    h+=`<div class="card${a.hidden?" off":""}"><div class="row" style="justify-content:space-between"><span><b>${esc(a.name)}</b>${a.hidden?` <span class="small warn">hidden, not counted</span>`:""} <span class="muted small">${esc(a.file||"")}, imported ${new Date(a.imported_at).toLocaleDateString()}${a.trades?`, ${a.trades} buys and sells from ${esc(a.trades_at?new Date(a.trades_at).toLocaleDateString():"")}`:""}</span></span>
+      <span class="row"><label class="small"><input type="checkbox" data-ret="${esc(a.name)}"${a.retirement?" checked":""}> Retirement</label>
+      <button class="small" data-hideacct="${esc(a.name)}" data-hide="${a.hidden?"":"1"}">${a.hidden?"Show":"Hide"}</button><b>${money(a.value)}</b></span></div>
     <div class="small muted">Read as: ${esc(a.layout||"")}</div>
     ${(a.warnings||[]).map(w=>`<div class="notice small">${esc(w)}</div>`).join("")}
     <table><thead><tr><th>Holding</th><th class="n">Shares</th><th class="n">Price</th><th class="n">Value</th><th class="n">Gain</th><th></th></tr></thead><tbody>
@@ -289,7 +300,7 @@ function renderPositions(){
     <tr><td><input size="7" placeholder="Ticker" data-new="sym"></td><td class="n"><input size="6" placeholder="Shares" data-new="qty"></td><td></td>
       <td class="n"><input size="8" placeholder="Cost basis" data-new="cost"></td><td></td><td class="n"><button class="small" data-add="${esc(a.name)}">Add</button></td></tr>
     </tbody></table>
-    <p class="small muted">Shares, cost basis and added holdings you change here stay until you import a new holdings file for this account, which replaces them. For cash, type CASH as the ticker and the amount as shares.</p>
+    <p class="small muted">Shares, cost basis and added holdings you change here stay until you import a new holdings file for this account, which replaces them. For cash, type CASH as the ticker and the amount as shares. <b>Hide</b> leaves a holding or the whole account out of every total, view and loss check; it stays listed here and stays hidden after a new import.</p>
     <p><button class="small" data-delacct="${esc(a.name)}">Remove this account</button></p></div>`;
   }
   h+=`<div class="card"><h3 style="margin-top:0">Add a holding by hand</h3>
@@ -302,6 +313,9 @@ function renderPositions(){
   document.querySelectorAll("[data-delacct]").forEach(b=>b.onclick=async()=>{
     if(!confirm("Remove "+b.dataset.delacct+" and its imported holdings from the app?"))return;
     await fetch("/api/accounts?name="+encodeURIComponent(b.dataset.delacct),{method:"DELETE"});load(false)});
+  document.querySelectorAll("[data-hideacct]").forEach(b=>b.onclick=()=>show({account:b.dataset.hideacct,hidden:!!b.dataset.hide}));
+  document.querySelectorAll("[data-ret]").forEach(c=>c.onchange=()=>show({account:c.dataset.ret,retirement:c.checked}));
+  document.querySelectorAll("[data-hidepos]").forEach(b=>{const [acct,sym]=JSON.parse(b.dataset.hidepos);b.onclick=()=>show({account:acct,symbol:sym,hidden:!!b.dataset.hide})});
   document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{editing=b.dataset.edit;renderPositions()});
   document.querySelectorAll("[data-cancel]").forEach(b=>b.onclick=()=>{editing=null;renderPositions()});
   document.querySelectorAll("[data-save]").forEach(b=>b.onclick=async()=>{
@@ -322,18 +336,18 @@ function renderPositions(){
 function row(a,p){
   const key=JSON.stringify([a.name,p.symbol]),cash=p.kind==="cash";
   const tag=p.kind==="fund"?"· fund":p.kind==="fund-not-looked-through"?"· fund, not looked through":p.kind==="unknown"?"· not in SEC list":"";
-  const name=`<td><b>${esc(p.symbol)}</b> <span class="small muted">${esc(p.name||"")} ${tag}${p.edited?" · changed by you":""}</span></td>`;
+  const name=`<td><b>${esc(p.symbol)}</b> <span class="small muted">${esc(p.name||"")} ${tag}${p.edited?" · changed by you":""}${p.hidden&&!a.hidden?" · hidden, not counted":""}</span></td>`;
   if(editing===key)return `<tr>${name}
     <td class="n"><input size="7" data-f="qty" value="${cash?p.value:(p.quantity||"")}" placeholder="${cash?"Amount":"Shares"}"></td><td></td>
     <td class="n">${cash?"":`<input size="8" data-f="cost" value="${p.has_cost?p.cost:""}" placeholder="Cost basis">`}</td><td></td>
     <td class="n" style="white-space:nowrap"><button class="small primary" data-save='${esc(key)}'>Save</button> <button class="small" data-cancel>Cancel</button></td></tr>`;
   const src=p.price_from==="market"?`close ${day(p.price_date)}`:p.price_from==="typed"?"typed in":p.price_from==="import"?`from import ${day(p.price_date)}`:"";
-  return `<tr>${name}
+  return `<tr${p.hidden?' class="off"':""}>${name}
     <td class="n">${p.quantity?(+p.quantity.toFixed(4)).toLocaleString():""}</td>
     <td class="n">${p.price&&!cash?"$"+p.price.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})+`<div class="small muted">${src}</div>`:""}</td>
     <td class="n">${p.needs_price?`<input size="7" placeholder="price" data-price="${esc(p.symbol)}">`:money(p.value)}</td>
     <td class="n ${p.at_loss?"bad":"good"}">${p.has_cost&&!p.needs_price?money(p.gain):""}</td>
-    <td class="n" style="white-space:nowrap"><button class="small" data-edit='${esc(key)}'>Edit</button> <button class="small" data-delpos='${esc(key)}' title="Remove">✕</button></td></tr>`;
+    <td class="n" style="white-space:nowrap">${a.hidden?"":`<button class="small" data-hidepos='${esc(key)}' data-hide="${p.hidden?"":"1"}">${p.hidden?"Show":"Hide"}</button> `}<button class="small" data-edit='${esc(key)}'>Edit</button> <button class="small" data-delpos='${esc(key)}' title="Remove">✕</button></td></tr>`;
 }
 async function savePos(body){
   const r=await fetch("/api/position",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});

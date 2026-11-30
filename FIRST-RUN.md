@@ -60,6 +60,10 @@ open the page (mutual funds included), and **Update prices** fetches them right 
 a share count or cost basis, or add something you didn't import, use **Edit** and the add row
 on the **Positions** tab. A new import of that account replaces those changes.
 
+To see only what you could sell, tick **Retirement** on your retirement accounts and press
+**Hide retirement accounts** at the top. **Hide** on any holding or account does the same for
+just that one, and it stays hidden after a new import.
+
 Check the **Funds** tab: each fund's date, and what share of it was tied to a known company.
 If a fund's numbers matter and its SEC date is old, download the issuer's daily holdings CSV
 from the fund's page and add it under "Give a fund its own holdings file".

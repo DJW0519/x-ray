@@ -48,6 +48,10 @@ type Report struct {
 	Losses        []LossFlag    `json:"losses"`
 	TaxNotes      []string      `json:"tax_notes,omitempty"`
 	Problems      []string      `json:"problems,omitempty"`
+	// What was left out because it's hidden on the Positions tab.
+	HiddenCount    int     `json:"hidden_count,omitempty"` // holdings
+	HiddenValue    float64 `json:"hidden_value,omitempty"`
+	HiddenAccounts int     `json:"hidden_accounts,omitempty"`
 }
 
 type AccountRow struct {
@@ -62,6 +66,8 @@ type AccountRow struct {
 	Trades       int       `json:"trades"`
 	TradesAt     time.Time `json:"trades_at,omitempty"`
 	Warnings     []string  `json:"warnings,omitempty"`
+	Hidden       bool      `json:"hidden,omitempty"`
+	Retirement   bool      `json:"retirement,omitempty"`
 }
 
 type Via struct {
@@ -150,6 +156,8 @@ type PositionRow struct {
 	HasCost   bool    `json:"has_cost,omitempty"`
 	Gain      float64 `json:"gain,omitempty"`
 	AtLoss    bool    `json:"at_loss,omitempty"`
+	// Hidden holdings are listed but left out of every total, view and loss check.
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 type Gap struct {
@@ -209,7 +217,11 @@ func Build(in Input) *Report {
 
 	for _, a := range in.Accounts {
 		row := AccountRow{Name: a.Name, Broker: a.Broker, ImportedAt: a.ImportedAt, File: a.File, Layout: a.Layout,
-			FromActivity: a.FromActivity, Trades: len(a.Trades), TradesAt: a.TradesAt, Warnings: a.Warnings, Positions: len(a.Positions)}
+			FromActivity: a.FromActivity, Trades: len(a.Trades), TradesAt: a.TradesAt, Warnings: a.Warnings, Positions: len(a.Positions),
+			Hidden: a.Hidden, Retirement: a.Retirement}
+		if a.Hidden {
+			rep.HiddenAccounts++
+		}
 		for _, p := range a.Positions {
 			pr := PositionRow{Account: a.Name, Symbol: p.Symbol, Name: p.Name, Quantity: p.Quantity, Value: p.Value,
 				Cost: p.CostBasis, HasCost: p.HasCost, Edited: p.Edited}
@@ -219,6 +231,16 @@ func Build(in Input) *Report {
 				pr.AtLoss = pr.Gain < -0.005
 			}
 			v := pr.Value
+			if a.HidesSymbol(p.Symbol) {
+				pr.Hidden, pr.Kind = true, kindOf(p, in)
+				if !pr.NeedsPrice {
+					row.Value += v
+					rep.HiddenValue += v
+				}
+				rep.HiddenCount++
+				rep.Positions = append(rep.Positions, pr)
+				continue
+			}
 			switch {
 			case p.Cash:
 				pr.Kind = "cash"
@@ -273,6 +295,19 @@ func Build(in Input) *Report {
 	b.losses(rep)
 	sort.SliceStable(rep.Gaps, func(i, j int) bool { return rep.Gaps[i].Amount > rep.Gaps[j].Amount })
 	return rep
+}
+
+// kindOf is the kind of a hidden holding, which isn't looked through or checked.
+func kindOf(p importer.Position, in Input) string {
+	switch {
+	case p.Cash:
+		return "cash"
+	case in.IsFund[p.Symbol] && in.Funds[p.Symbol] != nil:
+		return "fund"
+	case in.IsFund[p.Symbol] || looksLikeFund(p):
+		return "fund-not-looked-through"
+	}
+	return "stock"
 }
 
 func looksLikeFund(p importer.Position) bool {
@@ -524,7 +559,7 @@ func (b *builder) losses(rep *Report) {
 		}
 	}
 	for _, p := range rep.Positions {
-		if !p.AtLoss {
+		if !p.AtLoss || p.Hidden {
 			continue
 		}
 		f := LossFlag{Account: p.Account, Symbol: p.Symbol, Value: p.Value, Cost: p.Cost, Loss: round2(p.Cost - p.Value)}

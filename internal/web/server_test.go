@@ -249,3 +249,51 @@ func TestPricesAndEdits(t *testing.T) {
 		t.Fatal("PLTR still there")
 	}
 }
+
+func TestShowAndHide(t *testing.T) {
+	srv, _ := setup(t)
+	for _, a := range []struct{ name, body string }{
+		{"Taxable", "Symbol,Name,Shares,Market Value\nNVDA,NVIDIA,10,1000\nCASH,Cash,,75\n"},
+		{"Old IRA", "Symbol,Name,Shares,Market Value\nAAPL,Apple,4,1000\n"},
+	} {
+		if resp, m := upload(t, srv.URL+"/api/import", map[string]string{"account": a.name}, "t.csv", a.body); resp.StatusCode != 200 {
+			t.Fatal(m)
+		}
+	}
+	show := func(js string) int {
+		resp, _ := do(t, "POST", srv.URL+"/api/show", "application/json", []byte(js), "pw")
+		return resp.StatusCode
+	}
+	report := func() map[string]any {
+		_, m := do(t, "GET", srv.URL+"/api/report", "", nil, "pw")
+		return m["report"].(map[string]any)
+	}
+	all := report()["total"].(float64)
+	if show(`{"account":"Old IRA","retirement":true}`) != 200 || show(`{"retirement_accounts":true,"hidden":true}`) != 200 {
+		t.Fatal("hiding retirement accounts failed")
+	}
+	rep := report()
+	if rep["hidden_accounts"].(float64) != 1 || rep["hidden_count"].(float64) != 1 || rep["total"].(float64) >= all {
+		t.Fatalf("total %v of %v, hidden %v", rep["total"], all, rep["hidden_count"])
+	}
+	for _, c := range rep["companies"].([]any) {
+		if c.(map[string]any)["ticker"] == "AAPL" {
+			t.Fatal("a hidden account's company is still listed")
+		}
+	}
+	if show(`{"account":"Taxable","symbol":"NVDA","hidden":true}`) != 200 {
+		t.Fatal("hiding a holding failed")
+	}
+	if rep := report(); rep["hidden_count"].(float64) != 2 || rep["total"].(float64) != 75 {
+		t.Fatalf("total %v, hidden %v", rep["total"], rep["hidden_count"])
+	}
+	if show(`{"account":"Taxable","symbol":"MSFT","hidden":true}`) != 400 || show(`{"account":"Taxable","symbol":"NVDA"}`) != 400 ||
+		show(`{"retirement_accounts":true}`) != 400 || show(`not json`) != 400 {
+		t.Fatal("bad requests should fail")
+	}
+	show(`{"retirement_accounts":true,"hidden":false}`)
+	show(`{"account":"Taxable","symbol":"NVDA","hidden":false}`)
+	if rep := report(); rep["hidden_count"] != nil || rep["total"].(float64) != all {
+		t.Fatalf("everything should count again: %v of %v", rep["total"], all)
+	}
+}

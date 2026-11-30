@@ -17,6 +17,8 @@ NVIDIA's slice of VOO, QQQ, VTI and the rest.
 - **Funds:** for each fund, where its holdings came from, how old they are, and its top 10.
 - **Positions:** each account's holdings, gains and losses, and anything that couldn't be counted.
   Change shares or cost basis, add a holding or take one out right there, without a new import.
+- **Hide and show:** leave a holding or a whole account out of every total, for example your
+  retirement accounts when you want to see only what you can sell, and bring it back in a click.
 - **Prices that keep up:** values are shares times the latest closing price, fetched for free
   for stocks, ETFs and mutual funds.
 - **Losses and wash sales:** positions below cost are flagged, and the app warns when a buy in
@@ -76,6 +78,21 @@ you can skip importing altogether. Changed holdings are marked "changed by you".
 
 The changes are saved in the data folder. A new holdings import for that account replaces
 its holdings, hand changes included, since the file is the newer record.
+
+## Hiding holdings and accounts
+
+**Hide** on a holding or on an account's header leaves it out of everything: the total, the
+stocks, sectors and themes, the focus card, the funds list, the CSV export and the loss
+check. It stays on the Positions tab, greyed out, with **Show** to count it again, and the
+summary says how many holdings are hidden and what they're worth, so a total is never
+partial without saying so.
+
+Tick **Retirement** on an account (an IRA or a 401(k), say), and a **Hide retirement
+accounts** button appears at the top of the summary to hide or show them all at once.
+
+What's hidden is saved in the data folder and stays hidden when you import that account
+again. Buys in a hidden account still count toward the wash-sale warnings, since the IRS
+counts them whether or not the app shows them.
 
 ## Where the fund holdings come from
 
@@ -190,7 +207,9 @@ sample mode, including the password; prices from a stand-in laid out like Yahoo'
 answer (a stock, a mutual fund with no intraday price, an unknown symbol, a non-dollar price),
 the Tiingo fallback, the 12-hour refresh, the one-hour retry and keeping the last good price;
 pricing each holding (market, typed or imported, newest wins); and editing, adding and
-removing holdings by hand, through the API and in the page.
+removing holdings by hand, through the API and in the page; hiding holdings and accounts
+(totals, views, gaps and losses leave them out, buys in them still count for wash sales,
+hiding survives a new import, and the retirement switch).
 
 **Not yet tried against the real services**, because the SEC, OpenFIGI and the brokers
 couldn't be reached from where it was built: the live SEC downloads (including how long a

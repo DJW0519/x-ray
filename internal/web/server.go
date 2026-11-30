@@ -42,6 +42,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prices", s.refreshPrices)
 	mux.HandleFunc("POST /api/position", s.editPosition)
 	mux.HandleFunc("DELETE /api/position", s.deletePosition)
+	mux.HandleFunc("POST /api/show", s.show)
 	mux.HandleFunc("POST /api/import", s.importFile)
 	mux.HandleFunc("DELETE /api/accounts", s.deleteAccount)
 	mux.HandleFunc("POST /api/price", s.setPrice)
@@ -214,6 +215,45 @@ func (s *Server) deletePosition(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// show hides or shows an account or one of its holdings, marks an account as retirement,
+// or (with retirement_accounts) hides or shows every account marked as retirement.
+func (s *Server) show(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Account            string `json:"account"`
+		Symbol             string `json:"symbol"`
+		Hidden             *bool  `json:"hidden"`
+		Retirement         *bool  `json:"retirement"`
+		RetirementAccounts bool   `json:"retirement_accounts"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	var err error
+	n := 0
+	switch {
+	case req.RetirementAccounts:
+		if req.Hidden == nil {
+			err = fmt.Errorf("say whether to hide them")
+			break
+		}
+		n, err = s.App.Store.HideRetirement(*req.Hidden)
+	case req.Symbol != "":
+		if req.Hidden == nil {
+			err = fmt.Errorf("say whether to hide it")
+			break
+		}
+		err = s.App.Store.HidePosition(req.Account, importer.CleanSymbol(req.Symbol), *req.Hidden)
+	default:
+		err = s.App.Store.AccountView(req.Account, req.Hidden, req.Retirement)
+	}
+	if err != nil {
+		fail(w, 400, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "changed": n})
 }
 
 func (s *Server) importFile(w http.ResponseWriter, r *http.Request) {

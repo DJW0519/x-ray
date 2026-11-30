@@ -91,3 +91,63 @@ func TestEditPositions(t *testing.T) {
 		}
 	}
 }
+
+func b(v bool) *bool { return &v }
+
+func TestHiding(t *testing.T) {
+	st, _ := Open(t.TempDir())
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	res := &importer.Result{Kind: "positions", Positions: []importer.Position{
+		{Symbol: "VTI", Quantity: 10, Value: 3000}, {Symbol: "AAPL", Quantity: 2, Value: 500},
+	}}
+	st.SaveImport("Brokerage", "SoFi", "a.csv", res, now)
+	st.SaveImport("Old IRA", "E*Trade", "b.csv", res, now)
+	st.SaveImport("Work 403b", "E*Trade", "c.csv", res, now)
+
+	if err := st.HidePosition("Brokerage", "AAPL", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.HidePosition("Brokerage", "MSFT", true); err == nil {
+		t.Fatal("hiding a holding the account doesn't have should fail")
+	}
+	if err := st.AccountView("Nowhere", b(true), nil); err == nil {
+		t.Fatal("hiding a missing account should fail")
+	}
+	for _, n := range []string{"Old IRA", "Work 403b"} {
+		if err := st.AccountView(n, nil, b(true)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := st.HideRetirement(true); err != nil || n != 2 {
+		t.Fatalf("hid %d, %v", n, err)
+	}
+	if n, _ := st.HideRetirement(true); n != 0 {
+		t.Fatalf("hiding again changed %d", n)
+	}
+	// A new import of each account keeps what's hidden.
+	st.SaveImport("Brokerage", "", "a2.csv", res, now)
+	st.SaveImport("Old IRA", "", "b2.csv", res, now)
+	accts, _ := st.Accounts()
+	got := map[string]Account{}
+	for _, a := range accts {
+		got[a.Name] = a
+	}
+	if a := got["Brokerage"]; a.Hidden || !a.HidesSymbol("AAPL") || a.HidesSymbol("VTI") || a.File != "a2.csv" {
+		t.Fatalf("%+v", a)
+	}
+	if a := got["Old IRA"]; !a.Hidden || !a.Retirement || !a.HidesSymbol("VTI") {
+		t.Fatalf("%+v", a)
+	}
+	if n, _ := st.HideRetirement(false); n != 2 {
+		t.Fatalf("showed %d", n)
+	}
+	st.HidePosition("Brokerage", "AAPL", false)
+	st.HidePosition("Brokerage", "VTI", true)
+	st.DeletePosition("Brokerage", "VTI")
+	accts, _ = st.Accounts()
+	for _, a := range accts {
+		if a.Hidden || len(a.HiddenSymbols) != 0 {
+			t.Fatalf("still hidden: %+v", a)
+		}
+	}
+}

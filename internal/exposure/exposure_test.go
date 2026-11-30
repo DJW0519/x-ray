@@ -188,3 +188,53 @@ func TestPricing(t *testing.T) {
 		}
 	}
 }
+
+func TestHidden(t *testing.T) {
+	in := input()
+	in.Accounts[1].Hidden, in.Accounts[1].Retirement = true, true
+	rep := Build(in)
+	if !near(rep.Total, 11500) || rep.HiddenCount != 3 || !near(rep.HiddenValue, 10300) || rep.HiddenAccounts != 1 {
+		t.Fatalf("total %v, hidden %d worth %v in %d accounts", rep.Total, rep.HiddenCount, rep.HiddenValue, rep.HiddenAccounts)
+	}
+	for _, g := range rep.Gaps {
+		if g.Account == "B" {
+			t.Fatalf("a hidden account shouldn't report gaps: %+v", g)
+		}
+	}
+	nv := map[string]float64{}
+	for _, c := range rep.Companies {
+		nv[c.Ticker] = c.Total
+	}
+	if !near(nv["NVDA"], 1000+0.07*10000) {
+		t.Fatalf("NVDA should count only account A: %v", nv["NVDA"])
+	}
+	if len(rep.Funds) != 1 || !near(rep.Funds[0].Value, 10000) {
+		t.Fatalf("funds %+v", rep.Funds)
+	}
+	hidden := 0
+	for _, p := range rep.Positions {
+		if p.Hidden {
+			hidden++
+			if p.Account != "B" {
+				t.Fatalf("%+v", p)
+			}
+		}
+	}
+	if hidden != 3 || !rep.Accounts[1].Hidden || !rep.Accounts[1].Retirement || !near(rep.Accounts[1].Value, 10300) {
+		t.Fatalf("hidden rows %d, account %+v", hidden, rep.Accounts[1])
+	}
+	// Buys in a hidden account still count for the wash-sale check.
+	if len(rep.Losses) != 1 || !strings.Contains(strings.Join(rep.Losses[0].Warnings, "\n"), "in B on Nov 24") {
+		t.Fatalf("losses %+v", rep.Losses)
+	}
+
+	// Hiding one holding leaves out that holding alone, loss check included.
+	in.Accounts[0].HiddenSymbols = []string{"NVDA"}
+	rep = Build(in)
+	if !near(rep.Total, 10500) || rep.HiddenCount != 4 || len(rep.Losses) != 0 {
+		t.Fatalf("total %v, hidden %d, losses %+v", rep.Total, rep.HiddenCount, rep.Losses)
+	}
+	if !near(rep.Accounts[0].Value, 11500) {
+		t.Fatalf("an account still shows what it holds, hidden or not: %v", rep.Accounts[0].Value)
+	}
+}

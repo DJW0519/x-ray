@@ -1,5 +1,5 @@
 // Package store keeps everything in plain JSON and CSV files under one folder, so the
-// folder can sit on a Cloud Storage bucket mounted into Cloud Run and survive the instance.
+// folder is easy to back up or move to another computer.
 //
 //	accounts/<name>.json      what each import held
 //	prices.json               prices you typed in for positions that had none
@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -93,6 +94,15 @@ type Account struct {
 	TradesFile   string           `json:"trades_file,omitempty"`
 	TradesAt     time.Time        `json:"trades_at,omitempty"`
 	Warnings     []string         `json:"warnings,omitempty"`
+	// Set on the Positions tab, and kept when the account is imported again.
+	Hidden        bool     `json:"hidden,omitempty"`         // left out of every total and view
+	Retirement    bool     `json:"retirement,omitempty"`     // marked as a retirement account
+	HiddenSymbols []string `json:"hidden_symbols,omitempty"` // single holdings left out
+}
+
+// HidesSymbol says whether a holding of this account is left out of the totals.
+func (a Account) HidesSymbol(sym string) bool {
+	return a.Hidden || slices.Contains(a.HiddenSymbols, sym)
 }
 
 var slugBad = regexp.MustCompile(`[^a-z0-9]+`)
@@ -302,8 +312,75 @@ func (s *Store) DeletePosition(account, symbol string) error {
 	for j, p := range a.Positions {
 		if p.Symbol == symbol {
 			a.Positions = append(a.Positions[:j], a.Positions[j+1:]...)
+			a.HiddenSymbols = slices.DeleteFunc(a.HiddenSymbols, func(s string) bool { return s == symbol })
 			return WriteJSON(path, &a)
 		}
 	}
 	return fmt.Errorf("%s isn't in %s", symbol, account)
+}
+
+// AccountView changes how an account counts: hidden leaves it out of every total, and
+// retirement marks it for the "hide retirement accounts" switch. A nil field stays as it is.
+func (s *Store) AccountView(name string, hidden, retirement *bool) error {
+	return s.change(name, func(a *Account) error {
+		if hidden != nil {
+			a.Hidden = *hidden
+		}
+		if retirement != nil {
+			a.Retirement = *retirement
+		}
+		return nil
+	})
+}
+
+// HidePosition leaves one holding of an account out of the totals, or counts it again.
+func (s *Store) HidePosition(account, symbol string, hidden bool) error {
+	return s.change(account, func(a *Account) error {
+		if !slices.ContainsFunc(a.Positions, func(p importer.Position) bool { return p.Symbol == symbol }) {
+			return fmt.Errorf("%s isn't in %s", symbol, a.Name)
+		}
+		a.HiddenSymbols = slices.DeleteFunc(a.HiddenSymbols, func(s string) bool { return s == symbol })
+		if hidden {
+			a.HiddenSymbols = append(a.HiddenSymbols, symbol)
+			slices.Sort(a.HiddenSymbols)
+		}
+		return nil
+	})
+}
+
+// HideRetirement hides, or shows again, every account marked as retirement, and says how
+// many it changed.
+func (s *Store) HideRetirement(hidden bool) (int, error) {
+	accts, err := s.Accounts()
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, a := range accts {
+		if a.Retirement && a.Hidden != hidden {
+			if err := s.AccountView(a.Name, &hidden, nil); err != nil {
+				return n, err
+			}
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (s *Store) change(name string, f func(*Account) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path := s.Path("accounts", Slug(name)+".json")
+	var a Account
+	found, err := ReadJSON(path, &a)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("no account called %s", name)
+	}
+	if err := f(&a); err != nil {
+		return err
+	}
+	return WriteJSON(path, &a)
 }
