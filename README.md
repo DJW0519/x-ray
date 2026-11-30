@@ -22,6 +22,29 @@ NVIDIA's slice of VOO, QQQ, VTI and the rest.
 
 Nothing signs in to a broker, and nothing trades. You download the files; the app only reads them.
 
+## Run it on your own computer
+
+No hosting needed. Everything you import stays on your machine.
+
+1. Install [Go](https://go.dev/dl/) 1.25 or newer.
+2. Get the code and make your settings file:
+   ```
+   git clone https://github.com/DJW0519/x-ray.git
+   cd x-ray
+   cp .env.example .env
+   ```
+3. Open `.env` and set `SEC_USER_AGENT` to your name and email, like `"Jane Doe jane@example.com"`.
+   The SEC turns away requests without one. `XRAY_PASSWORD` is optional when it only runs on
+   your own computer.
+4. Start it and open http://localhost:8096:
+   ```
+   make run
+   ```
+
+Want to look around first? `make sample` runs it with made-up accounts and no network.
+Then see FIRST-RUN.md for how to download your E*Trade and SoFi files and import them.
+Stop the app with Ctrl-C; your data stays in the `data/` folder for next time.
+
 ## Where the fund holdings come from
 
 | Source | What it gives | Cost and limits |
