@@ -30,6 +30,7 @@ type Position struct {
 	CostBasis float64 `json:"cost_basis,omitempty"` // total cost of the position
 	HasCost   bool    `json:"has_cost,omitempty"`
 	Cash      bool    `json:"cash,omitempty"`
+	Edited    bool    `json:"edited,omitempty"` // changed or added by hand on the page
 }
 
 // Trade is one buy or sell from an activity file.

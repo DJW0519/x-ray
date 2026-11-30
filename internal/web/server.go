@@ -39,6 +39,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /api/report", s.report)
 	mux.HandleFunc("POST /api/refresh", s.refresh)
+	mux.HandleFunc("POST /api/prices", s.refreshPrices)
+	mux.HandleFunc("POST /api/position", s.editPosition)
+	mux.HandleFunc("DELETE /api/position", s.deletePosition)
 	mux.HandleFunc("POST /api/import", s.importFile)
 	mux.HandleFunc("DELETE /api/accounts", s.deleteAccount)
 	mux.HandleFunc("POST /api/price", s.setPrice)
@@ -57,7 +60,7 @@ type gzipWriter struct {
 func (g gzipWriter) Write(b []byte) (int, error) { return g.zw.Write(b) }
 
 // gzipped compresses the API answers: a portfolio with a total-market fund lists thousands
-// of companies, and Cloud Run's free outbound traffic is 1 GiB a month.
+// of companies.
 func gzipped(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
@@ -120,19 +123,98 @@ func fail(w http.ResponseWriter, code int, err error) {
 	writeJSON(w, code, map[string]string{"error": err.Error()})
 }
 
-func (s *Server) buildReport(w http.ResponseWriter, r *http.Request, refresh bool) {
+func (s *Server) buildReport(w http.ResponseWriter, r *http.Request, funds, prices bool) {
 	ctx, cancel := context.WithTimeout(r.Context(), 14*time.Minute)
 	defer cancel()
-	rep, err := s.App.Report(ctx, refresh)
+	rep, err := s.App.ReportWith(ctx, funds, prices)
 	if err != nil {
 		fail(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"report": rep, "sample": s.Sample, "password": s.Password != ""})
+	auto := s.App.Prices != nil && s.App.Prices.Client != nil
+	writeJSON(w, 200, map[string]any{"report": rep, "sample": s.Sample, "password": s.Password != "", "auto_prices": auto})
 }
 
-func (s *Server) report(w http.ResponseWriter, r *http.Request)  { s.buildReport(w, r, false) }
-func (s *Server) refresh(w http.ResponseWriter, r *http.Request) { s.buildReport(w, r, true) }
+func (s *Server) report(w http.ResponseWriter, r *http.Request)  { s.buildReport(w, r, false, false) }
+func (s *Server) refresh(w http.ResponseWriter, r *http.Request) { s.buildReport(w, r, true, true) }
+func (s *Server) refreshPrices(w http.ResponseWriter, r *http.Request) {
+	s.buildReport(w, r, false, true)
+}
+
+// editPosition changes or adds one holding: {"account","symbol","name","quantity",
+// "cost_basis","value","add"}. Numbers come as text, and an empty one is left as it is
+// (an empty cost basis on an edit clears it).
+func (s *Server) editPosition(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Account   string `json:"account"`
+		Symbol    string `json:"symbol"`
+		Name      string `json:"name"`
+		Quantity  string `json:"quantity"`
+		CostBasis string `json:"cost_basis"`
+		Value     string `json:"value"`
+		Add       bool   `json:"add"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	e := store.PositionEdit{Account: req.Account, Symbol: importer.CleanSymbol(req.Symbol), Name: strings.TrimSpace(req.Name)}
+	if len(e.Account) > 80 || len(e.Name) > 120 {
+		fail(w, 400, fmt.Errorf("that name is too long"))
+		return
+	}
+	if !symRe.MatchString(e.Symbol) {
+		fail(w, 400, fmt.Errorf("give the ticker, like VTI, or CASH"))
+		return
+	}
+	num := func(label, v string, dst **float64) error {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return nil
+		}
+		n, ok := importer.Number(v)
+		if !ok {
+			return fmt.Errorf("%s should be a number, like 12.5", label)
+		}
+		*dst = &n
+		return nil
+	}
+	for _, f := range []struct {
+		label, v string
+		dst      **float64
+	}{{"shares", req.Quantity, &e.Quantity}, {"cost basis", req.CostBasis, &e.CostBasis}, {"value", req.Value, &e.Value}} {
+		if err := num(f.label, f.v, f.dst); err != nil {
+			fail(w, 400, err)
+			return
+		}
+	}
+	if !req.Add && strings.TrimSpace(req.CostBasis) == "" {
+		clear := -1.0
+		e.CostBasis = &clear
+	}
+	if req.Add && e.Symbol != "CASH" && e.Quantity == nil {
+		fail(w, 400, fmt.Errorf("how many shares?"))
+		return
+	}
+	if req.Add && e.Symbol == "CASH" && e.Value == nil {
+		fail(w, 400, fmt.Errorf("how much cash?"))
+		return
+	}
+	if err := s.App.Store.EditPosition(e, req.Add, time.Now()); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) deletePosition(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if err := s.App.Store.DeletePosition(q.Get("account"), importer.CleanSymbol(q.Get("symbol"))); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
 
 func (s *Server) importFile(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 25<<20)

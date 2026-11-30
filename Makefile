@@ -10,7 +10,7 @@ sample: build
 	./exposure-xray serve -sample
 
 run: build
-	set -a; [ -f .env ] && . ./.env; set +a; ./exposure-xray serve
+	set -a; [ -f .env ] && . ./.env; set +a; ./exposure-xray serve -addr $${XRAY_ADDR:-127.0.0.1:8096}
 
 report: build
 	set -a; [ -f .env ] && . ./.env; set +a; ./exposure-xray report

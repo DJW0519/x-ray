@@ -16,6 +16,9 @@ NVIDIA's slice of VOO, QQQ, VTI and the rest.
 - **Themes:** AI, Semiconductors and Magnificent 7 to start, all editable.
 - **Funds:** for each fund, where its holdings came from, how old they are, and its top 10.
 - **Positions:** each account's holdings, gains and losses, and anything that couldn't be counted.
+  Change shares or cost basis, add a holding or take one out right there, without a new import.
+- **Prices that keep up:** values are shares times the latest closing price, fetched for free
+  for stocks, ETFs and mutual funds.
 - **Losses and wash sales:** positions below cost are flagged, and the app warns when a buy in
   the last 30 days, in any imported account, would make selling at a loss a wash sale.
 - **Export:** the whole stock list as CSV.
@@ -44,6 +47,35 @@ No hosting needed. Everything you import stays on your machine.
 Want to look around first? `make sample` runs it with made-up accounts and no network.
 Then see FIRST-RUN.md for how to download your E*Trade and SoFi files and import them.
 Stop the app with Ctrl-C; your data stays in the `data/` folder for next time.
+
+## Prices
+
+Each holding with a share count is valued at shares times its latest closing price. Prices
+come from **Yahoo Finance's free chart data**: no key, no sign-up, and it covers stocks, ETFs
+and mutual funds (for a mutual fund, the price is its daily NAV, published after the close).
+
+- They're fetched when you open the page and the saved ones are more than 12 hours old, so an
+  evening visit picks up that day's close. **Update prices** fetches them now.
+- If a fetch fails, the holding keeps its last good price, or the value from your import,
+  and the page says which and from what day. Each holding's price and its day are on the
+  Positions tab. A failed symbol is tried again after an hour.
+- It's an unofficial source: Yahoo doesn't publish it as an API and can change it or slow it
+  down. If it stops working for you, get a free key at tiingo.com and put it in `.env` as
+  `TIINGO_API_KEY`; Tiingo is then tried whenever Yahoo fails. `XRAY_PRICES=off` turns
+  fetching off.
+- Cash, and rows with a value but no share count, keep the value from the file. A price you
+  type in for a holding wins until a newer market price comes.
+- Only ticker symbols are sent to Yahoo or Tiingo, never amounts or share counts.
+
+## Changing your holdings by hand
+
+On the Positions tab, **Edit** on a holding changes its shares and cost basis (for cash, the
+amount), **✕** takes it out, and the row under each account adds a holding. "Add a holding by
+hand" at the bottom does the same for any account, and a new name starts a new account, so
+you can skip importing altogether. Changed holdings are marked "changed by you".
+
+The changes are saved in the data folder. A new holdings import for that account replaces
+its holdings, hand changes included, since the file is the newer record.
 
 ## Where the fund holdings come from
 
@@ -132,17 +164,17 @@ exposure-xray report [-sample] [-focus NVDA] [-refresh]    print the biggest exp
 exposure-xray check                                        test the SEC connection
 ```
 
-`-sample` runs with two made-up accounts and a stand-in SEC, with no network, in its own
-`data-sample` folder. The sample fund weights are invented, not real holdings.
-
-To put it on Google Cloud for free (Cloud Run), see DEPLOY-GCP.md.
+`-sample` runs with two made-up accounts, a stand-in SEC and stand-in prices, with no
+network, in its own `data-sample` folder. The sample fund weights and prices are invented.
 
 ## Privacy
 
-- Your files, prices and overrides stay in the data folder on your own computer or your own
-  bucket. The only outside services are the SEC (it's sent fund and company numbers, never
-  anything about you) and OpenFIGI (it's sent CUSIPs of fund holdings).
-- Set `XRAY_PASSWORD`. Without it, anyone who can reach the port sees your holdings.
+- Your files, prices and overrides stay in the data folder on your own computer. The only
+  outside services are the SEC (it's sent fund and company numbers, never anything about
+  you), OpenFIGI (it's sent CUSIPs of fund holdings) and Yahoo Finance or Tiingo (they're
+  sent the tickers you hold, never amounts).
+- `make run` listens only on your own computer. If you open it to other machines, set
+  `XRAY_PASSWORD`, or anyone who can reach the port sees your holdings.
 - The page loads no outside scripts, and sends a strict Content-Security-Policy.
 
 ## What's tested and what isn't
@@ -154,12 +186,16 @@ its VOO row); finding a fund's newest filing in a trust that files for several f
 QQQ → QQQM look-alike; a holdings file beating the SEC data; the OpenFIGI request; the
 exposure math (two share classes adding up, a fund in two accounts, cash and other asset
 types, themes, sectors); the loss and wash-sale warnings; and the whole page and API in
-sample mode, including the password.
+sample mode, including the password; prices from a stand-in laid out like Yahoo's chart
+answer (a stock, a mutual fund with no intraday price, an unknown symbol, a non-dollar price),
+the Tiingo fallback, the 12-hour refresh, the one-hour retry and keeping the last good price;
+pricing each holding (market, typed or imported, newest wins); and editing, adding and
+removing holdings by hand, through the API and in the page.
 
 **Not yet tried against the real services**, because the SEC, OpenFIGI and the brokers
 couldn't be reached from where it was built: the live SEC downloads (including how long a
-big trust's first scan takes, and whether the SEC accepts requests from Cloud Run), OpenFIGI,
-and real E*Trade and SoFi files. The first real run is the test. Run `exposure-xray check`
+big trust's first scan takes), OpenFIGI, Yahoo Finance and Tiingo, and real E*Trade and SoFi
+files. The first real run is the test. Run `exposure-xray check`
 first; if a fund fails, its reason shows on the Funds tab.
 
 ## Layout
@@ -170,10 +206,10 @@ internal/importer      broker CSVs and pasted lines → positions and trades
 internal/sec           SEC lists, submissions and N-PORT parsing (rate limited)
 internal/funds         fund look-through: your files, look-alikes, N-PORT, company matching, OpenFIGI
 internal/classify      SIC → sector, built-in sector fixes, themes
-internal/exposure      the adding-up, gaps, losses and wash-sale warnings
+internal/exposure      the adding-up, pricing, gaps, losses and wash-sale warnings
+internal/prices        closing prices from Yahoo Finance (and Tiingo with a key), saved for 12 hours
 internal/store         the data folder (plain JSON and CSV files)
 internal/web           the page (index.html, no outside scripts) and the JSON API
-internal/sample        made-up accounts and a stand-in SEC
-deploy/cloudrun        Google Cloud Run deploy (free tier)
+internal/sample        made-up accounts, a stand-in SEC and stand-in prices
 examples               sample overrides/themes.json, sectors.csv and aliases.json
 ```

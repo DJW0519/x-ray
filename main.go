@@ -21,6 +21,7 @@ import (
 	"exposurexray/internal/exposure"
 	"exposurexray/internal/funds"
 	"exposurexray/internal/importer"
+	"exposurexray/internal/prices"
 	"exposurexray/internal/sample"
 	"exposurexray/internal/sec"
 	"exposurexray/internal/store"
@@ -35,7 +36,8 @@ const usage = `exposure-xray: what you really own, across accounts and inside fu
   exposure-xray check                              check the settings and the SEC connection
 
 Settings are environment variables (see .env.example): XRAY_DATA_DIR, XRAY_PASSWORD,
-SEC_USER_AGENT, OPENFIGI_API_KEY, OPENFIGI=off, XRAY_ADDR or PORT.
+SEC_USER_AGENT, OPENFIGI_API_KEY, OPENFIGI=off, XRAY_PRICES=off, TIINGO_API_KEY,
+XRAY_ADDR or PORT.
 `
 
 func main() {
@@ -83,6 +85,10 @@ func build(sampleMode bool) (*app.App, func(), error) {
 	if !strings.EqualFold(env("OPENFIGI", "on"), "off") {
 		figi = funds.NewFIGI(env("OPENFIGI_API_KEY", ""))
 	}
+	var quotes *prices.Client
+	if !strings.EqualFold(env("XRAY_PRICES", "on"), "off") {
+		quotes = prices.New(env("TIINGO_API_KEY", ""))
+	}
 	industryMax := 150
 	if n, err := strconv.Atoi(env("XRAY_INDUSTRY_LOOKUPS", "150")); err == nil {
 		industryMax = n
@@ -94,12 +100,16 @@ func build(sampleMode bool) (*app.App, func(), error) {
 		client.WWW, client.Data, client.UserAgent, client.Gap = srv.URL, srv.URL, "exposure-xray sample mode", 0
 		figi = nil
 		industryMax = 1000
+		if quotes != nil {
+			quotes.YahooURL, quotes.TiingoKey, quotes.Gap = srv.URL, "", 0
+		}
 	}
 	st, err := store.Open(dir)
 	if err != nil {
 		return nil, cleanup, err
 	}
-	a := &app.App{Store: st, Resolver: &funds.Resolver{Store: st, SEC: client, FIGI: figi}, IndustryFetchMax: industryMax}
+	a := &app.App{Store: st, Resolver: &funds.Resolver{Store: st, SEC: client, FIGI: figi}, IndustryFetchMax: industryMax,
+		Prices: &prices.Book{Store: st, Client: quotes}}
 	if sampleMode {
 		accts, _ := st.Accounts()
 		if len(accts) == 0 {

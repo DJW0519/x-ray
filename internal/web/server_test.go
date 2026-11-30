@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 
 	"exposurexray/internal/app"
 	"exposurexray/internal/funds"
+	"exposurexray/internal/prices"
 	"exposurexray/internal/sample"
 	"exposurexray/internal/sec"
 	"exposurexray/internal/store"
@@ -27,7 +29,10 @@ func setup(t *testing.T) (*httptest.Server, *store.Store) {
 	}
 	c := sec.New("test test@example.com")
 	c.WWW, c.Data, c.Gap = secSrv.URL, secSrv.URL, 0
-	a := &app.App{Store: st, Resolver: &funds.Resolver{Store: st, SEC: c}, IndustryFetchMax: 500}
+	pc := prices.New("")
+	pc.YahooURL, pc.Gap = secSrv.URL, 0
+	a := &app.App{Store: st, Resolver: &funds.Resolver{Store: st, SEC: c}, IndustryFetchMax: 500,
+		Prices: &prices.Book{Store: st, Client: pc}}
 	srv := httptest.NewServer((&Server{App: a, Password: "pw"}).Handler())
 	t.Cleanup(srv.Close)
 	return srv, st
@@ -165,3 +170,82 @@ func TestEndToEnd(t *testing.T) {
 }
 
 func timeNow() time.Time { return time.Now() }
+
+func positions(t *testing.T, srv *httptest.Server, path string) map[string]map[string]any {
+	t.Helper()
+	resp, m := do(t, "POST", srv.URL+path, "", nil, "pw")
+	if resp.StatusCode != 200 {
+		t.Fatal(m)
+	}
+	out := map[string]map[string]any{}
+	for _, p := range m["report"].(map[string]any)["positions"].([]any) {
+		p := p.(map[string]any)
+		out[p["account"].(string)+"/"+p["symbol"].(string)] = p
+	}
+	return out
+}
+
+func TestPricesAndEdits(t *testing.T) {
+	srv, _ := setup(t)
+	body := "Symbol,Name,Shares,Market Value,Cost Basis\nNVDA,NVIDIA,10,1000,900\nPLTR,Palantir,5,500,400\nCASH,Cash,,75,\n"
+	if resp, m := upload(t, srv.URL+"/api/import", map[string]string{"account": "Test"}, "t.csv", body); resp.StatusCode != 200 {
+		t.Fatal(m)
+	}
+	ps := positions(t, srv, "/api/prices")
+	// NVDA gets the stand-in's market price; PLTR has none there, so it keeps the import.
+	if p := ps["Test/NVDA"]; p["price_from"] != "market" || math.Abs(p["value"].(float64)-10*sample.SamplePrices["NVDA"]) > 0.01 {
+		t.Fatalf("NVDA %v", p)
+	}
+	if p := ps["Test/PLTR"]; p["price_from"] != "import" || p["value"].(float64) != 500 {
+		t.Fatalf("PLTR %v", p)
+	}
+
+	post := func(js string) (*http.Response, map[string]any) {
+		return do(t, "POST", srv.URL+"/api/position", "application/json", []byte(js), "pw")
+	}
+	if resp, m := post(`{"account":"Test","symbol":"nvda","quantity":"12","cost_basis":"1,100"}`); resp.StatusCode != 200 {
+		t.Fatal(m)
+	}
+	if resp, m := post(`{"account":"Test","symbol":"VTI","quantity":"3","add":true}`); resp.StatusCode != 200 {
+		t.Fatal(m)
+	}
+	if resp, m := post(`{"account":"Test","symbol":"CASH","value":"80"}`); resp.StatusCode != 200 {
+		t.Fatal(m)
+	}
+	if resp, _ := post(`{"account":"Test","symbol":"VTI","quantity":"lots","add":true}`); resp.StatusCode != 400 {
+		t.Fatal("bad number accepted")
+	}
+	if resp, _ := post(`{"account":"Test","symbol":"../x","quantity":"1","add":true}`); resp.StatusCode != 400 {
+		t.Fatal("bad symbol accepted")
+	}
+	if resp, _ := do(t, "DELETE", srv.URL+"/api/position?account=Test&symbol=PLTR", "", nil, "pw"); resp.StatusCode != 200 {
+		t.Fatal("delete")
+	}
+	if resp, _ := do(t, "DELETE", srv.URL+"/api/position?account=Test&symbol=PLTR", "", nil, "pw"); resp.StatusCode != 400 {
+		t.Fatal("deleting a missing holding should fail")
+	}
+	if resp, _ := do(t, "POST", srv.URL+"/api/position", "application/json", []byte(`{"account":"Test","symbol":"VTI","quantity":"1"}`), "wrong"); resp.StatusCode != 401 {
+		t.Fatal("edit without the password")
+	}
+	resp, m := do(t, "GET", srv.URL+"/api/report", "", nil, "pw")
+	if resp.StatusCode != 200 {
+		t.Fatal(m)
+	}
+	ps = map[string]map[string]any{}
+	for _, p := range m["report"].(map[string]any)["positions"].([]any) {
+		p := p.(map[string]any)
+		ps[p["symbol"].(string)] = p
+	}
+	if p := ps["NVDA"]; p["quantity"].(float64) != 12 || p["cost"].(float64) != 1100 || p["edited"] != true || p["price_from"] != "market" {
+		t.Fatalf("edited NVDA %v", p)
+	}
+	if p := ps["VTI"]; math.Abs(p["value"].(float64)-3*sample.SamplePrices["VTI"]) > 0.01 {
+		t.Fatalf("added VTI %v", p)
+	}
+	if p := ps["CASH"]; p["value"].(float64) != 80 {
+		t.Fatalf("cash %v", p)
+	}
+	if _, ok := ps["PLTR"]; ok {
+		t.Fatal("PLTR still there")
+	}
+}

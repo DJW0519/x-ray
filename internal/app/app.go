@@ -12,13 +12,16 @@ import (
 	"exposurexray/internal/classify"
 	"exposurexray/internal/exposure"
 	"exposurexray/internal/funds"
+	px "exposurexray/internal/prices"
 	"exposurexray/internal/store"
 )
 
 type App struct {
 	Store    *store.Store
 	Resolver *funds.Resolver
-	Now      func() time.Time
+	// Prices fetches closing prices; with no Client it only uses saved ones.
+	Prices *px.Book
+	Now    func() time.Time
 	// IndustryFetchMax caps SEC industry lookups per report (each is one request).
 	IndustryFetchMax int
 	// Saved runs after a change, for example to copy the data to a bucket.
@@ -34,9 +37,16 @@ func (a *App) now() time.Time {
 	return time.Now()
 }
 
-// Report builds the whole picture. refresh fetches fund holdings and the SEC lists again
-// instead of using the cache.
+// Report builds the whole picture. refresh fetches fund holdings, the SEC lists and prices
+// again instead of using the cache.
 func (a *App) Report(ctx context.Context, refresh bool) (*exposure.Report, error) {
+	return a.ReportWith(ctx, refresh, refresh)
+}
+
+// ReportWith is Report with the fund data and the prices refreshed separately. Prices
+// older than the price book's MaxAge are fetched either way.
+func (a *App) ReportWith(ctx context.Context, refreshFunds, refreshPrices bool) (*exposure.Report, error) {
+	refresh := refreshFunds
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	accounts, err := a.Store.Accounts()
@@ -66,6 +76,22 @@ func (a *App) Report(ctx context.Context, refresh bool) (*exposure.Report, error
 		}
 	}
 	sort.Strings(syms)
+	in.Quotes = map[string]px.Quote{}
+	if a.Prices != nil {
+		var held []string
+		for _, acct := range accounts {
+			for _, p := range acct.Positions {
+				if !p.Cash && p.Quantity > 0 {
+					held = append(held, p.Symbol)
+				}
+			}
+		}
+		pctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		var pp []string
+		in.Quotes, pp = a.Prices.Update(pctx, dedupe(held), refreshPrices)
+		cancel()
+		problems = append(problems, pp...)
+	}
 	for _, s := range syms {
 		if !a.Resolver.IsFund(refs, s) {
 			continue
@@ -110,6 +136,18 @@ func (a *App) Report(ctx context.Context, refresh bool) (*exposure.Report, error
 	}
 	rep.Problems = append(problems, rep.Problems...)
 	return rep, nil
+}
+
+func dedupe(s []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, x := range s {
+		if !seen[x] {
+			seen[x] = true
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 func (a *App) saved() {

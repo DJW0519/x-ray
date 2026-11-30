@@ -20,7 +20,7 @@ cp .env.example .env
 ```
 
 Fill in `SEC_USER_AGENT` with your name and email (the SEC requires it) and set an
-`XRAY_PASSWORD`. Then check the SEC connection:
+`XRAY_PASSWORD` if other people can reach your computer. Then check the SEC connection:
 
 ```
 set -a; . ./.env; set +a
@@ -55,6 +55,11 @@ Open http://localhost:8096, go to **Import**:
 The first report takes a minute or two while the fund holdings come from the SEC. After that
 it's quick, and the funds refresh by themselves once a week.
 
+Values follow the market by themselves: each holding is priced at its latest close when you
+open the page (mutual funds included), and **Update prices** fetches them right away. To fix
+a share count or cost basis, or add something you didn't import, use **Edit** and the add row
+on the **Positions** tab. A new import of that account replaces those changes.
+
 Check the **Funds** tab: each fund's date, and what share of it was tied to a known company.
 If a fund's numbers matter and its SEC date is old, download the issuer's daily holdings CSV
 from the fund's page and add it under "Give a fund its own holdings file".
@@ -65,5 +70,3 @@ from the fund's page and add it under "Give a fund its own holdings file".
 docker build -t exposure-xray .
 docker run --rm -p 8096:8096 --env-file .env -v "$PWD/data:/app/data" exposure-xray
 ```
-
-For Cloud Run, see DEPLOY-GCP.md.

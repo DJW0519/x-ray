@@ -13,14 +13,16 @@ import (
 	"exposurexray/internal/classify"
 	"exposurexray/internal/funds"
 	"exposurexray/internal/importer"
+	"exposurexray/internal/prices"
 	"exposurexray/internal/store"
 )
 
 type Input struct {
 	Accounts   []store.Account
-	Prices     map[string]store.Price
-	Funds      map[string]*funds.Fund // looked-through funds by symbol
-	FundErrors map[string]string      // why a fund couldn't be looked through
+	Prices     map[string]store.Price  // typed on the page
+	Quotes     map[string]prices.Quote // fetched automatically
+	Funds      map[string]*funds.Fund  // looked-through funds by symbol
+	FundErrors map[string]string       // why a fund couldn't be looked through
 	IsFund     map[string]bool
 	Refs       *funds.Refs
 	Industries map[int]funds.Industry
@@ -138,10 +140,16 @@ type PositionRow struct {
 	Value      float64 `json:"value"`
 	PriceSet   bool    `json:"price_set,omitempty"` // the value uses a price typed on the page
 	NeedsPrice bool    `json:"needs_price,omitempty"`
-	Cost       float64 `json:"cost,omitempty"`
-	HasCost    bool    `json:"has_cost,omitempty"`
-	Gain       float64 `json:"gain,omitempty"`
-	AtLoss     bool    `json:"at_loss,omitempty"`
+	// Price is the price the value uses; PriceFrom is "market" (fetched), "typed" or
+	// "import" (the value in the imported file), and PriceDate its day.
+	Price     float64 `json:"price,omitempty"`
+	PriceFrom string  `json:"price_from,omitempty"`
+	PriceDate string  `json:"price_date,omitempty"`
+	Edited    bool    `json:"edited,omitempty"`
+	Cost      float64 `json:"cost,omitempty"`
+	HasCost   bool    `json:"has_cost,omitempty"`
+	Gain      float64 `json:"gain,omitempty"`
+	AtLoss    bool    `json:"at_loss,omitempty"`
 }
 
 type Gap struct {
@@ -204,14 +212,8 @@ func Build(in Input) *Report {
 			FromActivity: a.FromActivity, Trades: len(a.Trades), TradesAt: a.TradesAt, Warnings: a.Warnings, Positions: len(a.Positions)}
 		for _, p := range a.Positions {
 			pr := PositionRow{Account: a.Name, Symbol: p.Symbol, Name: p.Name, Quantity: p.Quantity, Value: p.Value,
-				Cost: p.CostBasis, HasCost: p.HasCost}
-			if pr.Value == 0 && p.Quantity > 0 && !p.Cash {
-				if pp, ok := in.Prices[p.Symbol]; ok {
-					pr.Value, pr.PriceSet = round2(pp.Price*p.Quantity), true
-				} else {
-					pr.NeedsPrice = true
-				}
-			}
+				Cost: p.CostBasis, HasCost: p.HasCost, Edited: p.Edited}
+			value(&pr, p, a, in)
 			if pr.HasCost && !pr.NeedsPrice {
 				pr.Gain = round2(pr.Value - pr.Cost)
 				pr.AtLoss = pr.Gain < -0.005
@@ -634,3 +636,30 @@ func trimNum(f float64) string {
 }
 
 func round2(f float64) float64 { return math.Round(f*100) / 100 }
+
+// value prices a position: shares times the newest price there is, the market's or one
+// typed on the page, else the value in the imported file. Cash and rows without a share
+// count keep the imported value.
+func value(pr *PositionRow, p importer.Position, a store.Account, in Input) {
+	if p.Value != 0 {
+		pr.PriceFrom, pr.PriceDate = "import", a.ImportedAt.Format("2006-01-02")
+		if p.Quantity > 0 {
+			pr.Price = round2(p.Value / p.Quantity)
+		}
+	}
+	if p.Cash || p.Quantity <= 0 {
+		return
+	}
+	q, hasQ := in.Quotes[p.Symbol]
+	hasQ = hasQ && q.Good()
+	t, hasT := in.Prices[p.Symbol]
+	hasT = hasT && t.Price > 0
+	switch {
+	case hasQ && (!hasT || !t.Set.After(q.Fetched)):
+		pr.Value, pr.Price, pr.PriceFrom, pr.PriceDate = round2(q.Price*p.Quantity), q.Price, "market", q.Date
+	case hasT:
+		pr.Value, pr.Price, pr.PriceFrom, pr.PriceDate, pr.PriceSet = round2(t.Price*p.Quantity), t.Price, "typed", t.Set.Format("2006-01-02"), true
+	case p.Value == 0:
+		pr.NeedsPrice = true
+	}
+}

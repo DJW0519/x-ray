@@ -209,6 +209,10 @@ func accession(f fund, older bool) string {
 
 // Server is a stand-in for www.sec.gov and data.sec.gov. Point the SEC client's WWW and
 // Data at its URL.
+// SamplePrices are the stand-in's made-up closing prices.
+var SamplePrices = map[string]float64{"VOO": 566.20, "QQQ": 508.10, "NVDA": 155.40, "SMH": 247.00,
+	"AAPL": 252.75, "VTI": 302.10, "AMD": 118.50}
+
 func Server() *httptest.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/files/company_tickers.json", func(w http.ResponseWriter, r *http.Request) {
@@ -271,6 +275,19 @@ func Server() *httptest.Server {
 			}
 		}
 		http.NotFound(w, r)
+	})
+	// A stand-in for Yahoo Finance's chart data: made-up closing prices a little off the
+	// imported ones. PLTR is left out, to show a holding that keeps its imported value.
+	mux.HandleFunc("/v8/finance/chart/", func(w http.ResponseWriter, r *http.Request) {
+		sym := strings.TrimPrefix(r.URL.Path, "/v8/finance/chart/")
+		p, ok := SamplePrices[sym]
+		if !ok {
+			w.WriteHeader(404)
+			fmt.Fprint(w, `{"chart":{"result":null,"error":{"code":"Not Found","description":"No data found, symbol may be delisted"}}}`)
+			return
+		}
+		fmt.Fprintf(w, `{"chart":{"result":[{"meta":{"currency":"USD","symbol":%q,"regularMarketPrice":%g,"regularMarketTime":%d}}],"error":null}}`,
+			sym, p, time.Now().Add(-18*time.Hour).Unix())
 	})
 	return httptest.NewServer(mux)
 }

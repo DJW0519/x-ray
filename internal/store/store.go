@@ -197,3 +197,113 @@ func (s *Store) SetPrice(sym string, p float64, now time.Time) error {
 	}
 	return WriteJSON(s.Path("prices.json"), m)
 }
+
+// PositionEdit is a change typed on the Positions tab. A nil field stays as it is.
+type PositionEdit struct {
+	Account   string
+	Symbol    string
+	Name      string
+	Quantity  *float64
+	CostBasis *float64 // a negative one clears the cost basis
+	Value     *float64 // for cash, or a holding with no share count or price
+}
+
+// EditPosition changes one holding in one account, or adds it (add) to the account,
+// making the account if it's new. The change stays until that account's next holdings
+// import, which replaces its positions.
+func (s *Store) EditPosition(e PositionEdit, add bool, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e.Account = strings.TrimSpace(e.Account)
+	if e.Account == "" || e.Symbol == "" {
+		return errors.New("an account and a symbol")
+	}
+	for _, f := range []*float64{e.Quantity, e.Value} {
+		if f != nil && *f < 0 {
+			return errors.New("shares and values can't be negative")
+		}
+	}
+	path := s.Path("accounts", Slug(e.Account)+".json")
+	var a Account
+	found, err := ReadJSON(path, &a)
+	if err != nil {
+		return err
+	}
+	if !found {
+		if !add {
+			return fmt.Errorf("no account called %s", e.Account)
+		}
+		a = Account{Name: e.Account, Broker: "typed in", ImportedAt: now, File: "typed in", Layout: "typed in on the Positions tab"}
+	}
+	i := -1
+	for j, p := range a.Positions {
+		if p.Symbol == e.Symbol {
+			i = j
+		}
+	}
+	switch {
+	case add && i >= 0:
+		return fmt.Errorf("%s is already in %s; change it there instead", e.Symbol, a.Name)
+	case !add && i < 0:
+		return fmt.Errorf("%s isn't in %s", e.Symbol, a.Name)
+	case add:
+		p := importer.Position{Symbol: e.Symbol, Name: e.Name, Cash: e.Symbol == "CASH"}
+		if p.Cash && p.Name == "" {
+			p.Name = "Cash"
+		}
+		a.Positions = append(a.Positions, p)
+		i = len(a.Positions) - 1
+	}
+	p := &a.Positions[i]
+	if e.Quantity != nil && !p.Cash {
+		q := *e.Quantity
+		// Keep the imported price per share, so a holding with no market price is still
+		// valued at shares times that price.
+		if p.Quantity > 0 && p.Value > 0 {
+			p.Price = p.Value / p.Quantity
+		}
+		if p.Price > 0 {
+			p.Value = p.Price * q
+		} else if p.Quantity > 0 {
+			p.Value = 0
+		}
+		p.Quantity = q
+	}
+	if e.Value != nil {
+		p.Value = *e.Value
+		if p.Quantity > 0 {
+			p.Price = *e.Value / p.Quantity
+		}
+	}
+	if e.CostBasis != nil {
+		if *e.CostBasis < 0 {
+			p.CostBasis, p.HasCost = 0, false
+		} else {
+			p.CostBasis, p.HasCost = *e.CostBasis, true
+		}
+	}
+	p.Edited = true
+	return WriteJSON(path, &a)
+}
+
+// DeletePosition takes one holding out of one account.
+func (s *Store) DeletePosition(account, symbol string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path := s.Path("accounts", Slug(account)+".json")
+	var a Account
+	found, err := ReadJSON(path, &a)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("no account called %s", account)
+	}
+	for j, p := range a.Positions {
+		if p.Symbol == symbol {
+			a.Positions = append(a.Positions[:j], a.Positions[j+1:]...)
+			return WriteJSON(path, &a)
+		}
+	}
+	return fmt.Errorf("%s isn't in %s", symbol, account)
+}

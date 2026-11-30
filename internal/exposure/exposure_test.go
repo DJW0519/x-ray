@@ -9,6 +9,7 @@ import (
 	"exposurexray/internal/classify"
 	"exposurexray/internal/funds"
 	"exposurexray/internal/importer"
+	"exposurexray/internal/prices"
 	"exposurexray/internal/sec"
 	"exposurexray/internal/store"
 )
@@ -139,5 +140,51 @@ func TestSameSeriesWarning(t *testing.T) {
 	}
 	if vti == nil || !strings.Contains(strings.Join(vti.Warnings, " "), "VTSAX is the same fund") {
 		t.Fatalf("%+v", vti)
+	}
+}
+
+func TestPricing(t *testing.T) {
+	in := input()
+	imported := in.Now.AddDate(0, 0, -3)
+	in.Accounts = []store.Account{{Name: "A", ImportedAt: imported, Positions: []importer.Position{
+		{Symbol: "NVDA", Quantity: 10, Value: 1500, CostBasis: 1200, HasCost: true}, // market price wins
+		{Symbol: "MSFT", Quantity: 2, Value: 800},                                   // no quote: imported value
+		{Symbol: "GOOGL", Quantity: 4},                                              // typed price, newer than the quote
+		{Symbol: "VTI", Value: 1000},                                                // no share count: kept as is
+		{Symbol: "CASH", Value: 50, Cash: true},
+	}}}
+	in.Quotes = map[string]prices.Quote{
+		"NVDA":  {Symbol: "NVDA", Price: 180, Date: "2026-11-28", Source: "Yahoo Finance", Fetched: in.Now.Add(-time.Hour)},
+		"MSFT":  {Symbol: "MSFT", Error: "no data", Tried: in.Now},
+		"GOOGL": {Symbol: "GOOGL", Price: 300, Date: "2026-11-27", Fetched: in.Now.Add(-48 * time.Hour)},
+		"VTI":   {Symbol: "VTI", Price: 999, Fetched: in.Now},
+	}
+	in.Prices = map[string]store.Price{"GOOGL": {Price: 310, Set: in.Now.Add(-time.Hour)}}
+	rep := Build(in)
+	got := map[string]PositionRow{}
+	for _, p := range rep.Positions {
+		got[p.Symbol] = p
+	}
+	if p := got["NVDA"]; p.Value != 1800 || p.PriceFrom != "market" || p.PriceDate != "2026-11-28" || p.Gain != 600 {
+		t.Fatalf("NVDA %+v", p)
+	}
+	if p := got["MSFT"]; p.Value != 800 || p.PriceFrom != "import" || p.Price != 400 || p.PriceDate != imported.Format("2006-01-02") {
+		t.Fatalf("MSFT %+v", p)
+	}
+	if p := got["GOOGL"]; p.Value != 1240 || p.PriceFrom != "typed" || !p.PriceSet {
+		t.Fatalf("GOOGL %+v", p)
+	}
+	if p := got["VTI"]; p.Value != 1000 {
+		t.Fatalf("VTI without shares should keep its value: %+v", p)
+	}
+	if !near(rep.Total, 1800+800+1240+1000+50) {
+		t.Fatalf("total %v", rep.Total)
+	}
+	// A typed price older than the market price loses to it.
+	in.Prices = map[string]store.Price{"NVDA": {Price: 100, Set: in.Now.Add(-2 * time.Hour)}}
+	for _, p := range Build(in).Positions {
+		if p.Symbol == "NVDA" && p.Value != 1800 {
+			t.Fatalf("old typed price won: %+v", p)
+		}
 	}
 }
