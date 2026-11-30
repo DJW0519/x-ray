@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exposure X-ray</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#5d6470;--line:#e3e6eb;--accent:#2f6fde;--accent2:#8fb3f0;--bad:#c8372d;--warn:#a86400;--good:#1d8a4e;--chip:#eef2f8}
+@media (prefers-color-scheme:dark){:root{--bg:#111317;--card:#1a1d23;--ink:#e9ecf1;--muted:#9aa3b0;--line:#2b3039;--accent:#6c9cf5;--accent2:#34507f;--bad:#ff7a6e;--warn:#f0b35a;--good:#5bd08f;--chip:#232833}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:14px 16px 6px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{font-size:19px;margin:0;flex:1}
+.badge{font-size:12px;background:var(--warn);color:#fff;border-radius:10px;padding:2px 8px;display:none}
+body.sample .badge{display:inline}
+main{max-width:980px;margin:0 auto;padding:0 12px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:10px 0}
+.big{font-size:28px;font-weight:650;letter-spacing:-.5px}
+.muted{color:var(--muted)}.small{font-size:13px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.chip{background:var(--chip);border-radius:8px;padding:6px 10px;font-size:13px}
+.chip b{font-size:15px}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;cursor:pointer;text-decoration:none;display:inline-block}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.5}
+input,select,textarea{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+textarea{width:100%;min-height:90px}
+nav{display:flex;gap:4px;overflow-x:auto;margin:14px 0 4px;border-bottom:1px solid var(--line)}
+nav button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 12px;color:var(--muted);white-space:nowrap}
+nav button.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600;cursor:pointer;user-select:none}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.co{cursor:pointer}tr.co:hover td{background:var(--chip)}
+.bar{height:8px;background:var(--chip);border-radius:4px;overflow:hidden;display:flex;margin-top:4px}
+.bar i{display:block;height:100%;background:var(--accent)}
+.bar i.v2{background:var(--accent2)}
+.bar i.v3{background:var(--good)}
+.bar i.v4{background:var(--warn)}
+.bucket{margin:10px 0}
+.bucket .top{display:flex;justify-content:space-between;gap:8px}
+.bad{color:var(--bad)}.good{color:var(--good)}.warn{color:var(--warn)}
+.notice{border-left:3px solid var(--warn);padding:8px 12px;background:var(--chip);border-radius:6px;margin:8px 0;font-size:14px}
+.notice.bad{border-color:var(--bad);color:var(--ink)}
+.detail td{background:var(--chip);font-size:13px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:6px}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--c)}
+.hide{display:none}
+details summary{cursor:pointer}
+code{background:var(--chip);padding:1px 5px;border-radius:4px;font-size:13px}
+ol li,ul li{margin:4px 0}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite;vertical-align:-2px}
+@keyframes s{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Exposure X-ray <span class="badge">sample data</span></h1>
+  <button id="refreshBtn" title="Fetch fund holdings and the SEC lists again">Refresh fund data</button>
+</header>
+<main>
+  <div id="loading" class="card"><span class="spin"></span> Adding up what you own. The first time, fund holdings come from the SEC and that can take a minute or two.</div>
+  <div id="problems"></div>
+  <div id="empty" class="card hide">
+    <div class="big">Nothing imported yet</div>
+    <p>Open the <b>Import</b> tab and add the holdings file from each brokerage account.</p>
+  </div>
+  <div id="summary" class="card hide"></div>
+  <div id="focus" class="card hide"></div>
+  <nav id="tabs">
+    <button data-t="stocks" class="on">Stocks</button>
+    <button data-t="sectors">Sectors</button>
+    <button data-t="themes">Themes</button>
+    <button data-t="funds">Funds</button>
+    <button data-t="positions">Positions</button>
+    <button data-t="import">Import</button>
+    <button data-t="about">How it works</button>
+  </nav>
+  <section id="t-stocks" class="card"></section>
+  <section id="t-sectors" class="card hide"></section>
+  <section id="t-themes" class="card hide"></section>
+  <section id="t-funds" class="hide"></section>
+  <section id="t-positions" class="hide"></section>
+  <section id="t-import" class="hide">
+    <div class="card">
+      <h3 style="margin-top:0">Add an account's holdings</h3>
+      <p class="small muted">A new file for an account replaces that account's holdings. An activity (transactions) file only adds recent buys for the wash-sale check, unless the account has no holdings file yet.</p>
+      <form id="importForm">
+        <div class="row">
+          <label>Account <input name="account" id="acctName" list="acctList" placeholder="SoFi Invest" required></label>
+          <datalist id="acctList"></datalist>
+          <label>Broker <select name="broker"><option>SoFi</option><option>E*Trade</option><option>Other</option></select></label>
+        </div>
+        <p><input type="file" name="file" accept=".csv,.txt,.tsv,text/csv" multiple></p>
+        <details><summary class="small">Or paste lines instead</summary>
+          <p class="small muted">One holding per line: symbol, shares, and optionally market value and cost basis. For example <code>VTI 40 12000 9600</code>. A line <code>CASH 600</code> adds cash.</p>
+          <textarea name="text" placeholder="NVDA 25 3750 4100"></textarea>
+        </details>
+        <p><button class="primary" type="submit">Import</button> <a class="btn" href="/api/template.csv">Blank template</a></p>
+      </form>
+      <div id="importOut"></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Getting the files</h3>
+      <p><b>E*Trade</b> (menu names from third-party guides; E*Trade publishes none): open <b>Accounts</b> → <b>Portfolio</b>, pick the account, and use the download icon above the positions table to save a CSV. Each account is its own file. For the wash-sale check, also open <b>Accounts</b> → <b>Transactions</b>, pick a custom range covering the last 60 days, and download it in spreadsheet format into the same account.</p>
+      <p><b>SoFi Invest</b>: I couldn't confirm that SoFi offers a holdings download. If you find one under Invest → Statements & Documents or the Activity view, import it as is. Otherwise fill the <a href="/api/template.csv">blank template</a> from the app (symbol, shares, market value, cost basis), or paste lines above. An Activity CSV, if SoFi gives you one, adds recent buys for the wash-sale check.</p>
+      <p class="small muted">The importer looks for a header row with a Symbol column and a Quantity or Value column anywhere near the top, and skips cash, totals and footers. If a file doesn't import, the message says what it was missing.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Give a fund its own holdings file</h3>
+      <p class="small muted">The SEC's numbers are as of the end of a past quarter. Most fund companies post today's holdings as a CSV on the fund's page (for QQQ: invesco.com, the fund's Holdings section). A file here beats the SEC data for that fund. It needs a Ticker or Name column and a Weight or Market Value column.</p>
+      <form id="fundForm" class="row">
+        <input name="symbol" placeholder="QQQ" size="6" required>
+        <input type="file" name="file" accept=".csv,.txt,text/csv" required>
+        <button type="submit">Save</button>
+      </form>
+      <div id="fundOut" class="small"></div>
+    </div>
+    <div class="card"><a class="btn" href="/api/export.csv">Download the stock list as CSV</a></div>
+  </section>
+  <section id="t-about" class="card hide">
+    <h3 style="margin-top:0">Where the numbers come from</h3>
+    <ul>
+      <li><b>Your holdings</b> come only from the files you import. Nothing signs in to a broker.</li>
+      <li><b>What's inside each fund</b> comes from its latest Form N-PORT filing with the SEC, which every US mutual fund and ETF files. The SEC makes the last month of each quarter public about 60 days later, so these are usually 2 to 5 months old. The date is shown on each fund. Weights drift as prices move: after a big run-up or selloff, a stock's real weight today can be noticeably higher or lower.</li>
+      <li><b>QQQ and SPY</b> are unit investment trusts, which don't file N-PORT. QQQ is looked through using QQQM (same Nasdaq-100 index) and SPY using VOO (same S&amp;P 500). A holdings file you add for a fund beats both.</li>
+      <li><b>Which company a holding is</b> is matched by ticker, then by name against the SEC's company list, then (for the biggest leftovers) by CUSIP through OpenFIGI's free lookup.</li>
+      <li><b>Sectors</b> come from each company's SEC industry code, mapped onto the usual 11 sector names, with fixes for big names the codes misplace (Alphabet and Meta as Communication Services, Visa and Mastercard as Financials, and so on). Add your own in <code>overrides/sectors.csv</code>.</li>
+      <li><b>Themes</b> are lists of tickers you can edit in <code>overrides/themes.json</code>. A theme counts each member's whole exposure, so "AI" includes all of Microsoft, not just its AI business.</li>
+      <li><b>Losses and wash sales</b>: a position is flagged when its value is below its cost basis. The wash-sale notes check buys in the 30 days before today across every imported account. This is a heads-up, not tax advice.</li>
+    </ul>
+  </section>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const money=v=>(v<0?"-":"")+"$"+Math.abs(v).toLocaleString("en-US",{minimumFractionDigits:Math.abs(v)<100?2:0,maximumFractionDigits:Math.abs(v)<100?2:0});
+const pct=(v,d=1)=>(v*100).toFixed(Math.abs(v)<0.001&&v!==0?3:d)+"%";
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let R=null, sortKey="total", sortDir=-1, open=null, focusTicker=localStorage.getItem("focus")||"NVDA";
+
+document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("on",x===b));
+  document.querySelectorAll("main>section").forEach(s=>s.classList.toggle("hide",s.id!=="t-"+b.dataset.t));
+  if(b.dataset.t!=="import"&&b.dataset.t!=="about")document.getElementById("t-"+b.dataset.t).classList.remove("hide");
+});
+
+async function load(refresh){
+  $("#loading").classList.remove("hide");
+  $("#refreshBtn").disabled=true;
+  try{
+    const r=await fetch(refresh?"/api/refresh":"/api/report",{method:refresh?"POST":"GET"});
+    const j=await r.json();
+    if(!r.ok)throw new Error(j.error||r.statusText);
+    R=j.report; render();
+  }catch(e){$("#problems").innerHTML=`<div class="notice bad">${esc(e.message)}</div>`}
+  finally{$("#loading").classList.add("hide");$("#refreshBtn").disabled=false}
+}
+$("#refreshBtn").onclick=()=>load(true);
+
+function render(){
+  $("#problems").innerHTML=(R.problems||[]).map(p=>`<div class="notice">${esc(p)}</div>`).join("");
+  const has=(R.accounts||[]).length>0;
+  $("#empty").classList.toggle("hide",has);
+  $("#summary").classList.toggle("hide",!has);
+  $("#focus").classList.toggle("hide",!has);
+  $("#acctList").innerHTML=(R.accounts||[]).map(a=>`<option value="${esc(a.name)}">`).join("");
+  if(!has){renderFunds();renderPositions();["stocks","sectors","themes"].forEach(t=>$("#t-"+t).innerHTML='<p class="muted">Import a file first.</p>');return}
+  const lt=R.total?R.looked_through/R.total:0;
+  const stocks=(R.asset_classes||[]).find(a=>a.name==="Stocks");
+  $("#summary").innerHTML=`<div class="muted small">Everything across ${R.accounts.length} account${R.accounts.length>1?"s":""}</div>
+   <div class="big">${money(R.total)}</div>
+   <div class="chips">
+    <span class="chip"><b>${pct(lt,0)}</b> is in funds, looked through</span>
+    <span class="chip"><b>${pct(R.top10_pct,0)}</b> sits in your 10 biggest companies</span>
+    <span class="chip"><b>${(R.companies||[]).length.toLocaleString()}</b> companies in all</span>
+    ${stocks?`<span class="chip"><b>${pct(stocks.pct,0)}</b> stocks</span>`:""}
+   </div>
+   ${(R.gaps||[]).length?`<p class="small warn">${R.gaps.length} thing${R.gaps.length>1?"s":""} couldn't be fully counted. See the Positions tab.</p>`:""}`;
+  renderFocus();renderStocks();renderSectors();renderThemes();renderFunds();renderPositions();
+}
+
+function findCo(t){t=t.trim().toUpperCase();return (R.companies||[]).find(c=>c.ticker===t)||(R.companies||[]).find(c=>c.name.toUpperCase().includes(t)&&t.length>2)}
+function breakdown(c){
+  const parts=[];
+  if(c.direct)parts.push({label:"Held directly",amt:c.direct,cls:"v3",sub:Object.entries(c.direct_by||{}).map(([a,v])=>`${esc(a)} ${money(v)}`).join(", ")});
+  (c.via||[]).forEach((v,i)=>parts.push({label:"Through "+v.fund,amt:v.amount,cls:i%2?"v2":"",sub:`${pct(v.weight,2)} of ${esc(v.fund)}, as of ${esc(v.as_of)}`}));
+  return parts;
+}
+function renderFocus(){
+  const c=findCo(focusTicker);
+  let h=`<div class="row"><label class="small muted">How much is really in <input id="focusIn" value="${esc(focusTicker)}" size="8"></label></div>`;
+  if(!c){h+=`<p class="muted">You don't own ${esc(focusTicker)} directly or through any fund that was looked through.</p>`}
+  else{
+    const parts=breakdown(c);
+    h+=`<div style="margin-top:6px"><span class="big">${money(c.total)}</span> <span class="muted">in ${esc(c.name)}${c.ticker?" ("+esc(c.ticker)+")":""}, ${pct(c.pct)} of everything</span></div>
+    <div class="bar" style="height:12px">${parts.map(p=>`<i class="${p.cls}" style="width:${(p.amt/c.total*100).toFixed(2)}%"></i>`).join("")}</div>
+    <table style="margin-top:8px">${parts.map(p=>`<tr><td>${p.label}<div class="small muted">${p.sub}</div></td><td class="n">${money(p.amt)}</td><td class="n muted">${pct(p.amt/c.total,0)}</td></tr>`).join("")}</table>`;
+    if(c.themes&&c.themes.length)h+=`<p class="small muted">In your themes: ${c.themes.map(esc).join(", ")}</p>`;
+  }
+  $("#focus").innerHTML=h;
+  $("#focusIn").onchange=e=>{focusTicker=e.target.value.trim()||"NVDA";localStorage.setItem("focus",focusTicker);renderFocus()};
+}
+
+function renderStocks(){
+  const q=($("#stockQ")&&$("#stockQ").value)||"";
+  let list=(R.companies||[]).filter(c=>!q||(c.name+" "+c.ticker+" "+c.sector).toLowerCase().includes(q.toLowerCase()));
+  const val=c=>sortKey==="name"?c.name.toLowerCase():sortKey==="sector"?c.sector:sortKey==="direct"?c.direct:sortKey==="funds"?c.total-c.direct:c.total;
+  list=[...list].sort((a,b)=>(val(a)>val(b)?1:val(a)<val(b)?-1:0)*sortDir);
+  const shown=list.slice(0,300);
+  const arrow=k=>sortKey===k?(sortDir<0?" ▾":" ▴"):"";
+  $("#t-stocks").innerHTML=`<div class="row"><input id="stockQ" placeholder="Search a name, ticker or sector" value="${esc(q)}" style="flex:1"></div>
+  <table><thead><tr><th data-k="name">Company${arrow("name")}</th><th data-k="sector" class="hide-s">Sector${arrow("sector")}</th><th class="n" data-k="direct">Direct${arrow("direct")}</th><th class="n" data-k="funds">In funds${arrow("funds")}</th><th class="n" data-k="total">Total${arrow("total")}</th></tr></thead>
+  <tbody>${shown.map(c=>`<tr class="co" data-k="${esc(c.key)}"><td><b>${esc(c.ticker||"")}</b> ${esc(c.name)}<div class="bar"><i style="width:${Math.min(100,c.pct/(R.companies[0].pct||1)*100).toFixed(1)}%"></i></div></td><td class="small muted">${esc(c.sector)}</td><td class="n">${c.direct?money(c.direct):"–"}</td><td class="n">${c.total-c.direct>0.004?money(c.total-c.direct):"–"}</td><td class="n"><b>${money(c.total)}</b><div class="small muted">${pct(c.pct,2)}</div></td></tr>
+  ${open===c.key?`<tr class="detail"><td colspan="5">${breakdown(c).map(p=>`${p.label}: <b>${money(p.amt)}</b> <span class="muted">${p.sub}</span>`).join("<br>")}${c.industry?`<br><span class="muted">SEC industry: ${esc(c.industry)}</span>`:""}</td></tr>`:""}`).join("")}</tbody></table>
+  ${list.length>shown.length?`<p class="small muted">Showing the biggest 300 of ${list.length}. Search to find the rest, or download the CSV on the Import tab.</p>`:""}`;
+  const qi=$("#stockQ");qi.oninput=()=>{renderStocks();const n=$("#stockQ");n.focus();n.setSelectionRange(n.value.length,n.value.length)};
+  document.querySelectorAll("#t-stocks th").forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(sortKey===k)sortDir*=-1;else{sortKey=k;sortDir=k==="name"||k==="sector"?1:-1}renderStocks()});
+  document.querySelectorAll("#t-stocks tr.co").forEach(tr=>tr.onclick=()=>{open=open===tr.dataset.k?null:tr.dataset.k;renderStocks()});
+}
+
+function bucket(name,amt,p,max,sub){
+  return `<div class="bucket"><div class="top"><span>${esc(name)}</span><span><b>${money(amt)}</b> <span class="muted">${pct(p)}</span></span></div>
+  <div class="bar"><i style="width:${max?(p/max*100).toFixed(1):0}%"></i></div>${sub?`<div class="small muted">${sub}</div>`:""}</div>`;
+}
+function renderSectors(){
+  const s=R.sectors||[];const max=Math.max(...s.map(x=>x.pct),0.0001);
+  let h=s.map(x=>bucket(x.name,x.amount,x.pct,max,"Biggest: "+(x.top||[]).map(esc).join(", "))).join("");
+  const ac=R.asset_classes||[];
+  if(ac.length>1){const m2=Math.max(...ac.map(x=>x.pct));h+=`<h3>By kind of holding</h3>`+ac.map(x=>bucket(x.name,x.amount,x.pct,m2)).join("")}
+  h+=`<p class="small muted">Sectors come from each company's SEC industry code, mapped onto the usual sector names. See How it works.</p>`;
+  $("#t-sectors").innerHTML=h;
+}
+function renderThemes(){
+  const t=R.themes||[];const max=Math.max(...t.map(x=>x.pct),0.0001);
+  $("#t-themes").innerHTML=t.map(x=>`${bucket(x.name,x.amount,x.pct,max)}
+   <details><summary class="small muted">${(x.members||[]).length} compan${(x.members||[]).length===1?"y":"ies"} you own${x.note?": "+esc(x.note):""}</summary>
+   <table>${(x.members||[]).map(m=>`<tr><td><b>${esc(m.ticker||"")}</b> ${esc(m.name)}</td><td class="n">${money(m.amount)}</td><td class="n muted">${pct(m.amount/R.total)}</td></tr>`).join("")}</table></details>`).join("")+
+   `<p class="small muted">A theme counts each member's whole exposure. Edit the lists in <code>overrides/themes.json</code>.</p>`;
+}
+function age(d){const t=Date.parse((d||"").slice(0,10));return isNaN(t)?0:Math.round((Date.now()-t)/864e5)}
+function renderFunds(){
+  const f=R.funds||[];
+  $("#t-funds").innerHTML=f.length?f.map(x=>`<div class="card">
+   <div class="top row" style="justify-content:space-between"><span><b>${esc(x.symbol)}</b> <span class="muted">${esc(x.series_name||"")}</span></span><b>${money(x.value)}</b></div>
+   ${x.error?`<div class="notice bad">Not looked through: ${esc(x.error)}</div>`:`
+   <div class="small muted">${x.holdings.toLocaleString()} holdings from ${esc(x.source)}${x.via?" (borrowed from "+esc(x.via)+")":""}, as of ${esc(x.as_of)}${age(x.as_of)>150?` <span class="warn">(${age(x.as_of)} days old)</span>`:""}.
+     Listed holdings add up to ${pct(x.listed,0)} of the fund; ${pct(x.matched,0)} is tied to a known company.
+     ${x.url?`<a href="${esc(x.url)}" rel="noreferrer noopener" target="_blank">The filing</a>`:""}</div>
+   ${x.note?`<div class="small muted">${esc(x.note)}</div>`:""}
+   <table class="small" style="margin-top:6px">${(x.top||[]).map(t=>`<tr><td><b>${esc(t.ticker||"")}</b> ${esc(t.name)}</td><td class="n">${pct(t.weight,2)}</td><td class="n muted">${money(t.weight*x.value)}</td></tr>`).join("")}</table>
+   ${x.source==="your file"?`<button class="small" data-del="${esc(x.symbol)}">Go back to the SEC data</button>`:""}`}
+  </div>`).join(""):`<div class="card muted">No funds imported yet.</div>`;
+  document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{await fetch("/api/fund-file?symbol="+encodeURIComponent(b.dataset.del),{method:"DELETE"});load(false)});
+}
+function renderPositions(){
+  let h="";
+  const gaps=R.gaps||[];
+  if(gaps.length)h+=`<div class="card"><h3 style="margin-top:0">Not fully counted</h3>${gaps.map(g=>`<div class="notice"><b>${esc(g.symbol)}</b>${g.account?" in "+esc(g.account):""}${g.amount?", "+money(g.amount):""}: ${esc(g.why)}</div>`).join("")}</div>`;
+  const losses=R.losses||[];
+  if(losses.length){
+    h+=`<div class="card"><h3 style="margin-top:0">At a loss (${money(losses.reduce((s,l)=>s+l.loss,0))} in all)</h3>
+    ${losses.map(l=>`<div style="margin:10px 0"><b>${esc(l.symbol)}</b> in ${esc(l.account)}: <span class="bad">${money(-l.loss)}</span> <span class="muted small">(worth ${money(l.value)}, cost ${money(l.cost)})</span>
+      ${(l.warnings||[]).map(w=>`<div class="notice small">${esc(w)}</div>`).join("")||`<div class="small good">No buys of it in the last 30 days in the accounts with activity files.</div>`}</div>`).join("")}
+    ${(R.tax_notes||[]).map(n=>`<p class="small muted">${esc(n)}</p>`).join("")}</div>`;
+  }
+  for(const a of R.accounts||[]){
+    const ps=(R.positions||[]).filter(p=>p.account===a.name);
+    h+=`<div class="card"><div class="row" style="justify-content:space-between"><span><b>${esc(a.name)}</b> <span class="muted small">${esc(a.file||"")}, imported ${new Date(a.imported_at).toLocaleDateString()}${a.trades?`, ${a.trades} buys and sells from ${esc(a.trades_at?new Date(a.trades_at).toLocaleDateString():"")}`:""}</span></span><b>${money(a.value)}</b></div>
+    <div class="small muted">Read as: ${esc(a.layout||"")}</div>
+    ${(a.warnings||[]).map(w=>`<div class="notice small">${esc(w)}</div>`).join("")}
+    <table><thead><tr><th>Holding</th><th class="n">Shares</th><th class="n">Value</th><th class="n">Gain</th></tr></thead><tbody>
+    ${ps.map(p=>`<tr><td><b>${esc(p.symbol)}</b> <span class="small muted">${esc(p.name||"")} ${p.kind==="fund"?"· fund":p.kind==="fund-not-looked-through"?"· fund, not looked through":p.kind==="unknown"?"· not in SEC list":""}</span></td>
+      <td class="n">${p.quantity?(+p.quantity.toFixed(4)).toLocaleString():""}</td>
+      <td class="n">${p.needs_price?`<input size="7" placeholder="price" data-price="${esc(p.symbol)}">`:money(p.value)+(p.price_set?` <span class="small muted" title="uses the price you typed">*</span>`:"")}</td>
+      <td class="n ${p.at_loss?"bad":"good"}">${p.has_cost&&!p.needs_price?money(p.gain):""}</td></tr>`).join("")}
+    </tbody></table>
+    <p><button class="small" data-delacct="${esc(a.name)}">Remove this account</button></p></div>`;
+  }
+  $("#t-positions").innerHTML=h||`<div class="card muted">No accounts yet.</div>`;
+  document.querySelectorAll("[data-price]").forEach(i=>i.onchange=async()=>{
+    const r=await fetch("/api/price",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({symbol:i.dataset.price,price:i.value})});
+    if(r.ok)load(false);else alert((await r.json()).error)});
+  document.querySelectorAll("[data-delacct]").forEach(b=>b.onclick=async()=>{
+    if(!confirm("Remove "+b.dataset.delacct+" and its imported holdings from the app?"))return;
+    await fetch("/api/accounts?name="+encodeURIComponent(b.dataset.delacct),{method:"DELETE"});load(false)});
+}
+
+$("#importForm").onsubmit=async e=>{
+  e.preventDefault();
+  const fd=new FormData(e.target);
+  $("#importOut").innerHTML='<span class="spin"></span>';
+  const r=await fetch("/api/import",{method:"POST",body:fd});const j=await r.json();
+  if(!r.ok){$("#importOut").innerHTML=`<div class="notice bad">${esc(j.error)}</div>`;return}
+  $("#importOut").innerHTML=j.files.map(f=>f.error?`<div class="notice bad"><b>${esc(f.file)}</b>: ${esc(f.error)}</div>`:
+    `<div class="notice"><b>${esc(f.file)}</b>: ${f.result.kind==="activity"?`${f.result.trades.length} buys and sells`:`${f.result.positions.length} holdings`} read as ${esc(f.result.layout)}.
+     Columns used: ${Object.entries(f.result.columns).map(([k,v])=>esc(k)+" ← "+esc(v)).join(", ")}.
+     ${(f.result.skipped||[]).length?`<details><summary>${f.result.skipped.length} rows skipped</summary>${f.result.skipped.map(esc).join("<br>")}</details>`:""}</div>`).join("");
+  e.target.reset();load(false);
+};
+$("#fundForm").onsubmit=async e=>{
+  e.preventDefault();
+  const r=await fetch("/api/fund-file",{method:"POST",body:new FormData(e.target)});const j=await r.json();
+  $("#fundOut").innerHTML=r.ok?`Saved ${esc(j.symbol)}: ${j.holdings} holdings adding up to ${pct(j.adds_up_to,0)}${j.as_of?", as of "+esc(j.as_of):""}.`:`<span class="bad">${esc(j.error)}</span>`;
+  if(r.ok){e.target.reset();load(false)}
+};
+load(false);
+</script>
+</body>
+</html>

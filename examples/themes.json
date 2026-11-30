@@ -1,0 +1,5 @@
+[
+  {"name": "AI", "note": "My own list.", "tickers": ["NVDA", "MSFT", "GOOGL", "GOOG", "META", "AMZN", "AVGO", "AMD", "TSM", "ORCL", "PLTR"]},
+  {"name": "Semiconductors", "tickers": ["NVDA", "AVGO", "AMD", "TSM", "ASML", "QCOM", "TXN", "INTC", "MU", "AMAT", "LRCX", "KLAC"], "sic": ["3674"]},
+  {"name": "Magnificent 7", "tickers": ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "GOOG", "META", "TSLA"]}
+]

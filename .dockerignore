@@ -1,0 +1,7 @@
+/exposure-xray
+/data/
+/data-sample/
+.env
+/backups/
+*.zip
+.git

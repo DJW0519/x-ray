@@ -1,0 +1,3 @@
+# ticker,sector  (beats the SEC industry code; one per line)
+ticker,sector
+UBER,Industrials
